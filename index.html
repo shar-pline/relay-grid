@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay Grid</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101522;color:#f5f9ff;font:16px system-ui}main{max-width:790px;margin:auto;padding:24px}h1{font-size:clamp(38px,8vw,78px);margin:10px 0;color:#9efccf}button{font:inherit;color:inherit;background:#25314c;border:2px solid #587093;border-radius:12px;padding:12px;cursor:pointer}button:focus-visible{outline:3px solid #ffd387;outline-offset:2px}.controls,.stats{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:18px 0}.stats>*{flex:1;min-width:135px;padding:12px;background:#192237;border-radius:10px}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.tile{min-height:clamp(52px,10vw,92px);font-weight:bold}.path{background:#166753;border-color:#9efccf}.target{background:#704422;border-color:#ffd387}p{line-height:1.45}small{color:#c1d2e9}
+</style>
+<main>
+<h1>Relay Grid</h1>
+<p>Route a signal from <b>Start</b> through every relay to <b>Exit</b>. Tap adjacent tiles without revisiting one. Pass the screen after each round.</p>
+<div class="controls"><button id="start">Start two-player match</button><button id="undo" disabled>Undo</button></div>
+<div class="stats"><div id="player">Player 1</div><div id="time">20 s</div><div id="score">P1 0 · P2 0</div></div>
+<p id="status" role="status">Three rounds per player. Solve fast to earn more points.</p>
+<div class="grid" id="grid" aria-label="Relay board"></div>
+<p><small>Keyboard: Tab to a tile, Enter to select; arrow keys move focus within the board.</small></p>
+</main>
+<script src="engine.js"></script>
+<script>
+const byId = id => document.getElementById(id);
+const grid = byId('grid'), start = byId('start'), undo = byId('undo');
+const match = {turn:0,scores:[0,0],round:null,deadline:0,timer:null,active:false};
+const tiles = Array.from({length:16},(_,i)=>{
+  const tile=document.createElement('button');
+  tile.className='tile'; tile.disabled=true;
+  tile.textContent=i+1;
+  tile.addEventListener('click',()=>play(i));
+  tile.addEventListener('keydown',event=>{
+    const next={ArrowUp:i-4,ArrowDown:i+4,ArrowLeft:i%4?i-1:i,ArrowRight:i%4===3?i:i+1}[event.key];
+    if(next===undefined)return;
+    event.preventDefault();
+    tiles[next]?.focus();
+  });
+  grid.append(tile);
+  return tile;
+});
+function seconds(){return Math.max(0,Math.ceil((match.deadline-performance.now())/1000))}
+function render(){
+  const round=match.round;
+  byId('player').textContent='Player '+(match.turn%2+1)+' · Round '+(Math.floor(match.turn/2)+1);
+  byId('time').textContent=seconds()+' s';
+  byId('score').textContent='P1 '+match.scores[0]+' · P2 '+match.scores[1];
+  round && tiles.forEach((tile,i)=>{
+    const label=i===round.start?'Start':i===round.exit?'Exit':round.relays.includes(i)?'Relay':String(i+1);
+    tile.textContent=label;
+    tile.setAttribute('aria-label',label+' at row '+(Math.floor(i/4)+1)+', column '+(i%4+1));
+    tile.classList.toggle('path',round.path.includes(i));
+    tile.classList.toggle('target',i===round.exit||round.relays.includes(i));
+    tile.setAttribute('aria-pressed',round.path.includes(i));
+    tile.disabled=!match.active;
+  });
+  undo.disabled=!match.active||round.path.length<2;
+}
+function finish(solved){
+  const remaining=seconds();
+  clearInterval(match.timer); match.active=false;
+  const points=solved?100+remaining*5:0;
+  match.scores[match.turn%2]+=points;
+  render();
+  match.turn++;
+  start.disabled=false;
+  start.textContent=match.turn===6?'Play again':'Start Player '+(match.turn%2+1)+' turn';
+  const [a,b]=match.scores;
+  byId('status').textContent=(solved?'Route complete. +'+points+' points. ':'Time expired. ')+(match.turn===6?(a===b?'Match tied.':'Player '+(a>b?1:2)+' wins.'):'Pass the screen.');
+  start.focus();
+}
+function tick(){
+  if(performance.now()>=match.deadline){finish(false);return}
+  byId('time').textContent=seconds()+' s';
+}
+function play(i){
+  if(!match.active)return;
+  if(performance.now()>=match.deadline){finish(false);return}
+  const result=Relay.move(match.round,i);
+  if(result==='won'){finish(true);return}
+  byId('status').textContent={adjacent:'Choose an adjacent tile.',visited:'That tile is already in your route.',relay:'Visit every relay before entering Exit.',ok:'Keep routing to Exit.'}[result];
+  render();
+}
+start.addEventListener('click',()=>{
+  if(match.turn===6){match.turn=0;match.scores=[0,0]}
+  match.round=Relay.makeRound(Math.floor(match.turn/2),match.turn%2);
+  match.deadline=performance.now()+20000;
+  match.active=true; start.disabled=true;
+  byId('status').textContent='Route through every relay.';
+  render(); tiles[match.round.start].focus();
+  match.timer=setInterval(tick,100);
+});
+undo.addEventListener('click',()=>{
+  if(!match.active)return;
+  Relay.undo(match.round); render();
+  tiles[match.round.path.at(-1)].focus();
+});
+</script>
+</html>
